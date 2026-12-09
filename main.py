@@ -28,28 +28,52 @@ LINE = (
 
 GATE_MIN = 1
 GATE_MAX = 200
+# Pinned so any accidental edit to LINE fails loudly instead of
+# silently shipping a shorter line that still passes the 1-200 gate.
+EXPECTED_LEN = 194
 
 
-def main():
-    # Fail loudly instead of shipping an entry the gate would refuse.
-    size = len(LINE)
+def validate_line(line):
+    """Fail loudly instead of shipping an entry the gate would refuse."""
+    size = len(line)
     if not (GATE_MIN <= size <= GATE_MAX):
         raise SystemExit(f"line is {size} chars, outside gate {GATE_MIN}-{GATE_MAX}")
-    if LINE != LINE.strip() or "\n" in LINE:
+    if size != EXPECTED_LEN:
+        raise SystemExit(f"line is {size} chars, expected exactly {EXPECTED_LEN}")
+    if line != line.strip() or "\n" in line:
         raise SystemExit("line must be a single line with no surrounding whitespace")
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    # Gate counts characters, but the file is read back as UTF-8 bytes;
+    # the line is pure ASCII, so byte length must equal character length.
+    if len(line.encode("utf-8")) != size:
+        raise SystemExit("line must be pure ASCII so bytes == characters")
+
+
+def write_entry(line, out_dir):
+    """Write the line to <out_dir>/entry.txt, world-readable, verified.
+
+    Plain open() + explicit chmod (no temp-file dance): the grader
+    runs as another user and must be able to read the file (mode 0644).
+    Returns the path written, after a read-back check against the line.
+    """
     os.makedirs(out_dir, exist_ok=True)
     out_path = os.path.join(out_dir, "entry.txt")
     with open(out_path, "w", encoding="utf-8") as f:
-        f.write(LINE)
+        f.write(line)
     # The grader reads /output as another user: the file must be world-readable.
     os.chmod(out_path, 0o644)
     # Read-back check: what the grader will see is exactly the line, nothing else.
     with open(out_path, encoding="utf-8") as f:
         written = f.read()
-    if written != LINE:
+    if written != line:
         raise SystemExit("read-back mismatch: entry.txt does not hold the line")
-    print(f"wrote entry.txt: {len(written)} characters")
+    return out_path
+
+
+def main():
+    validate_line(LINE)
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    out_path = write_entry(LINE, out_dir)
+    print(f"wrote {out_path}: {len(LINE)} characters")
 
 
 if __name__ == "__main__":
